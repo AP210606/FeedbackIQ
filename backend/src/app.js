@@ -3,7 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import swaggerUi from 'swagger-ui-express';
-import { getDatabaseStatus } from './config/database.js';
+import { getDatabaseStatus, pingDatabase } from './config/database.js';
 import { getEnvConfig } from './config/env.js';
 import { openApiSpec } from './docs/openapi.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
@@ -71,16 +71,20 @@ export function createApiApp({ aiOptions = null } = {}) {
   app.use('/api', generalApiLimiter);
 
   // Health check
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     const db = getDatabaseStatus();
     const env = getEnvConfig();
-    res.status(db.ready ? 200 : 503).json({
-      success: db.ready,
+    const ping = await pingDatabase();
+    const healthy = db.ready && ping.ok;
+    res.status(healthy ? 200 : 503).json({
+      success: healthy,
       service: 'FeedbackIQ API',
-      status: db.ready ? 'healthy' : 'degraded',
+      status: healthy ? 'healthy' : 'degraded',
       database: db.state,
       databaseMode: db.mode,
-      persistent: db.persistent,
+      databaseName: ping.dbName || db.databaseName,
+      ping: { ok: ping.ok, ...(ping.error ? { error: ping.error } : {}) },
+      persistent: db.persistent && ping.ok,
       ...(db.warning ? { databaseWarning: db.warning } : {}),
       aiProvider: env.aiProvider,
       timestamp: new Date().toISOString(),

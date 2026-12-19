@@ -60,22 +60,132 @@ async function startEmbeddedMongo() {
   return memoryServerInstance.getUri();
 }
 
+const DEFAULT_DB_NAME = 'feedbackiq';
+
+export function inspectMongoUri(rawUri = '') {
+  const original = String(rawUri || '');
+  const trimmed = original.trim();
+  const hasLeadingOrTrailingWhitespace = original !== trimmed;
+  const hasWrappingQuotes = /^(["'])(.*)\1$/.test(trimmed);
+  const hasKeyPrefix = /^MONGODB_URI\s*=/i.test(trimmed);
+  const normalized = normalizeMongoUri(trimmed);
+
+  const report = {
+    loaded: Boolean(original),
+    hasLeadingOrTrailingWhitespace,
+    hasWrappingQuotes,
+    hasKeyPrefix,
+    scheme: null,
+    parseOk: false,
+    hasUsername: false,
+    hasPassword: false,
+    usernameLength: 0,
+    passwordLength: 0,
+    usernameHasWhitespace: false,
+    usernameHasPercentEncoding: false,
+    passwordHasPercentEncoding: false,
+    passwordHasDoubleEncoding: false,
+    passwordHasAngleBrackets: false,
+    passwordHasRawSpecialChars: false,
+    hostSuffix: null,
+    pathDbName: null,
+    effectiveDbName: DEFAULT_DB_NAME,
+    authSource: null,
+    retryWrites: null,
+    queryKeys: [],
+  };
+
+  if (!normalized) return report;
+
+  const schemeMatch = normalized.match(/^(mongodb(?:\+srv)?:)\/\//i);
+  report.scheme = schemeMatch ? schemeMatch[1].toLowerCase() : 'invalid';
+
+  try {
+    const parsed = new URL(normalized);
+    report.parseOk = parsed.protocol === 'mongodb:' || parsed.protocol === 'mongodb+srv:';
+    report.hasUsername = Boolean(parsed.username);
+    report.hasPassword = Boolean(parsed.password);
+
+    const decodedUser = decodeURIComponent(parsed.username || '');
+    report.usernameLength = decodedUser.length;
+    report.usernameHasWhitespace = /\s/.test(decodedUser);
+    report.usernameHasPercentEncoding = /%[0-9a-f]{2}/i.test(parsed.username || '');
+
+    report.passwordHasPercentEncoding = /%[0-9a-f]{2}/i.test(parsed.password || '');
+    report.passwordHasDoubleEncoding = /%25(40|23|21|3A|2F|3F|25)/i.test(parsed.password || '');
+    report.passwordHasAngleBrackets = /<|>|%3c|%3e/i.test(parsed.password || '');
+    try {
+      const decodedPass = decodeURIComponent(parsed.password || '');
+      report.passwordLength = decodedPass.length;
+      report.passwordHasRawSpecialChars = /[@:/?#\[\]]/.test(parsed.password || '');
+    } catch {
+      report.passwordLength = (parsed.password || '').length;
+      report.passwordHasRawSpecialChars = true;
+    }
+
+    report.hostSuffix = parsed.hostname.endsWith('.mongodb.net')
+      ? '.mongodb.net'
+      : parsed.hostname || null;
+
+    const cleanPath = (parsed.pathname || '').replace(/^\/+|\/+$/g, '');
+    report.pathDbName = cleanPath || null;
+    report.effectiveDbName = cleanPath || DEFAULT_DB_NAME;
+
+    report.queryKeys = Array.from(parsed.searchParams.keys());
+    report.authSource = parsed.searchParams.get('authSource');
+    report.retryWrites = parsed.searchParams.get('retryWrites');
+  } catch {
+    report.parseOk = false;
+  }
+
+  return report;
+}
+
+export async function pingDatabase() {
+  if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+    return {
+      ok: false,
+      dbName: null,
+      error: lastConnectionError || 'Database is not connected.',
+    };
+  }
+  try {
+    const result = await mongoose.connection.db.admin().command({ ping: 1 });
+    return {
+      ok: result?.ok === 1,
+      dbName: mongoose.connection.name || null,
+      resultOk: result?.ok ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      dbName: mongoose.connection.name || null,
+      errorCode: err?.code ?? null,
+      error: String(err?.message || 'Ping failed').replace(
+        /mongodb(?:\+srv)?:\/\/[^\s'"]+/gi,
+        'mongodb://[REDACTED]'
+      ),
+    };
+  }
+}
+
 /**
  * Connects Mongoose to an external MongoDB URI or falls back to an embedded MongoMemoryServer.
  * In production (or when allowInMemoryMongo is false), connection/auth failures throw immediately.
- * @param {{ mongodbUri?: string, allowInMemoryMongo?: boolean, isProduction?: boolean }} [options]
+ * @param {{ mongodbUri?: string, allowInMemoryMongo?: boolean, isProduction?: boolean, dbName?: string }} [options]
  */
 export async function connectDatabase(options = {}) {
   const {
     mongodbUri = '',
     allowInMemoryMongo = true,
     isProduction = process.env.NODE_ENV === 'production',
+    dbName = DEFAULT_DB_NAME,
   } = options;
 
   if (mongoose.connection.readyState === 1) {
     return {
       mode: memoryServerInstance ? 'in-memory' : 'external',
-      uri: mongoose.connection.host,
+      name: mongoose.connection.name,
       warning: lastConnectionWarning,
     };
   }
@@ -85,6 +195,7 @@ export async function connectDatabase(options = {}) {
   lastConnectionError = null;
 
   const normalizedUri = normalizeMongoUri(mongodbUri);
+  const uriInfo = inspectMongoUri(mongodbUri);
   let targetUri = normalizedUri;
   let mode = 'external';
 
@@ -98,11 +209,18 @@ export async function connectDatabase(options = {}) {
     logger.info('Embedded MongoDB engine initialized for FeedbackIQ');
   }
 
+  const connectOpts = {
+    serverSelectionTimeoutMS: 8000,
+    maxPoolSize: 10,
+    ...(mode === 'external' && !uriInfo.pathDbName ? { dbName } : {}),
+  };
+
   try {
-    await mongoose.connect(targetUri, {
-      serverSelectionTimeoutMS: 8000,
-      maxPoolSize: 10,
-    });
+    await mongoose.connect(targetUri, connectOpts);
+    const ping = await pingDatabase();
+    if (!ping.ok) {
+      throw new Error(ping.error || 'MongoDB ping command did not return ok: 1.');
+    }
   } catch (err) {
     const cleanMessage = formatMongoConnectionError(err, normalizedUri);
 
@@ -130,11 +248,12 @@ export async function connectDatabase(options = {}) {
       lastConnectionError = cleanMessage;
       const wrappedError = new Error(cleanMessage);
       if (err?.code) wrappedError.code = err.code;
+      if (err?.codeName) wrappedError.codeName = err.codeName;
       throw wrappedError;
     }
   }
 
-  logger.info(`Connected to MongoDB (${mode})`);
+  logger.info(`Connected to MongoDB (${mode}, db="${mongoose.connection.name}")`);
   return { mode, name: mongoose.connection.name, warning: lastConnectionWarning };
 }
 
@@ -161,6 +280,7 @@ export function getDatabaseStatus() {
   return {
     state: readyStateMap[mongoose.connection.readyState] || 'unknown',
     mode,
+    databaseName: mongoose.connection.readyState === 1 ? mongoose.connection.name || null : null,
     persistent: mongoose.connection.readyState === 1 && mode === 'external',
     ready: mongoose.connection.readyState === 1,
     warning: lastConnectionWarning || lastConnectionError,
