@@ -52,7 +52,7 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env.PORT || 3000);
+  const port = config.port;
   const server = app.listen(port, '0.0.0.0', () => {
     logger.info(`FeedbackIQ full-stack server running on http://localhost:${port}`);
     logger.info(`API docs available at http://localhost:${port}/api/docs`);

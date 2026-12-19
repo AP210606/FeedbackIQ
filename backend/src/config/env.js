@@ -9,7 +9,12 @@ export function getEnvConfig() {
   const nodeEnv = process.env.NODE_ENV || 'development';
   const isProduction = nodeEnv === 'production';
   const aiProvider = (process.env.AI_PROVIDER || 'mock').toLowerCase().trim();
-  const port = Number.parseInt(process.env.PORT || '3000', 10) || 3000;
+  const rawPort = (process.env.PORT || '').trim();
+  const nginxPort = (process.env.NGINX_PORT || '').trim();
+  const defaultAppPort = (process.env.DEFAULT_APP_PORT || '3000').trim();
+  const effectivePort =
+    nginxPort && rawPort === nginxPort ? defaultAppPort : rawPort || defaultAppPort;
+  const port = Number.parseInt(effectivePort, 10) || 3000;
   const aiTimeoutMs = Number.parseInt(process.env.AI_TIMEOUT_MS || '20000', 10) || 20000;
 
   if (!['mock', 'gemini'].includes(aiProvider)) {
