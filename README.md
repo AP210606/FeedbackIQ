@@ -10,6 +10,14 @@ FeedbackIQ is a production-ready, full-stack customer feedback management system
 - **Confirmation screen** displaying the unique reference ID (`FIQ-YYMM-XXXXXX`), submission date, initial status, and one-click tracking link.
 - **Privacy-safe status tracking** requiring both reference ID and email address. Internal notes, customer emails, and AI error details are never exposed publicly.
 
+## 🌐 Live Demo
+
+FeedbackIQ is deployed and available for live demonstration.
+
+- [Live Application](https://feedbackiq-production-fa159ace.up.railway.app/)
+- [Admin Dashboard](https://feedbackiq-production-fa159ace.up.railway.app/admin)
+- [API Documentation (Swagger)](https://feedbackiq-production-fa159ace.up.railway.app/api/docs)
+ 
 ### Admin Console
 - **Protected authentication** with bcrypt password hashing, JWT tokens in HTTP-only cookies, CSRF checks, login rate limiting, and zero public admin registration.
 - **One-time first-run admin setup** automatically locks once an admin exists or when `ADMIN_EMAIL` / `ADMIN_PASSWORD` environment variables are configured.
