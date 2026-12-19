@@ -1,0 +1,141 @@
+{
+  "info": {
+    "name": "FeedbackIQ API Collection",
+    "description": "Complete REST API collection covering public submission, privacy-safe tracking, admin auth, feedback triage, AI retry, CSV export, and MongoDB analytics.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "feedbackId", "value": "" },
+    { "key": "referenceId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+    },
+    {
+      "name": "Submit Feedback (Public)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"customer_name\": \"Aarav Patel\",\n  \"email\": \"aarav@example.com\",\n  \"title\": \"Charged twice during checkout\",\n  \"description\": \"My credit card was charged twice and the second payment failed without generating a receipt.\",\n  \"rating\": 1\n}"
+        },
+        "url": "{{baseUrl}}/feedback"
+      }
+    },
+    {
+      "name": "Track Feedback (Public)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reference_id\": \"{{referenceId}}\",\n  \"email\": \"aarav@example.com\"\n}"
+        },
+        "url": "{{baseUrl}}/feedback/track"
+      }
+    },
+    {
+      "name": "Admin Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Requested-With", "value": "FeedbackIQ" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"REPLACE_WITH_ADMIN_PASSWORD\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "Get Current Admin",
+      "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+    },
+    {
+      "name": "List Feedback (Filtered)",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/feedback?page=1&limit=10&sortBy=created_at&sortOrder=desc"
+      }
+    },
+    {
+      "name": "Get High Priority Queue",
+      "request": { "method": "GET", "url": "{{baseUrl}}/feedback/high-priority" }
+    },
+    {
+      "name": "Get Feedback By ID",
+      "request": { "method": "GET", "url": "{{baseUrl}}/feedback/{{feedbackId}}" }
+    },
+    {
+      "name": "Update Feedback Status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Requested-With", "value": "FeedbackIQ" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"In Progress\",\n  \"note\": \"Assigned to billing operations team.\"\n}"
+        },
+        "url": "{{baseUrl}}/feedback/{{feedbackId}}/status"
+      }
+    },
+    {
+      "name": "Add Internal Admin Note",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "X-Requested-With", "value": "FeedbackIQ" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"content\": \"Verified duplicate authorization with payment gateway.\"\n}"
+        },
+        "url": "{{baseUrl}}/feedback/{{feedbackId}}/notes"
+      }
+    },
+    {
+      "name": "Retry AI Analysis",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-Requested-With", "value": "FeedbackIQ" }],
+        "url": "{{baseUrl}}/feedback/{{feedbackId}}/retry-analysis"
+      }
+    },
+    {
+      "name": "Export Filtered CSV",
+      "request": { "method": "GET", "url": "{{baseUrl}}/feedback/export" }
+    },
+    {
+      "name": "Get Analytics",
+      "request": { "method": "GET", "url": "{{baseUrl}}/analytics?range=30d" }
+    },
+    {
+      "name": "Delete Feedback",
+      "request": {
+        "method": "DELETE",
+        "header": [{ "key": "X-Requested-With", "value": "FeedbackIQ" }],
+        "url": "{{baseUrl}}/feedback/{{feedbackId}}"
+      }
+    },
+    {
+      "name": "Admin Logout",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "X-Requested-With", "value": "FeedbackIQ" }],
+        "url": "{{baseUrl}}/auth/logout"
+      }
+    }
+  ]
+}
