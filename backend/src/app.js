@@ -91,6 +91,21 @@ export function createApiApp({ aiOptions = null } = {}) {
   app.get('/api/docs.json', (_req, res) => res.json(openApiSpec));
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, { explorer: true }));
 
+  // Fail fast with 503 when MongoDB is disconnected (e.g. invalid MONGODB_URI in preview mode)
+  app.use('/api', (_req, res, next) => {
+    const db = getDatabaseStatus();
+    if (!db.ready) {
+      return res.status(503).json({
+        success: false,
+        code: 'DATABASE_UNAVAILABLE',
+        message:
+          db.warning ||
+          'Database is not connected. Verify MONGODB_URI and network access, then restart the server.',
+      });
+    }
+    return next();
+  });
+
   // Core API routers
   app.use('/api/auth', authRoutes);
   app.use('/api/feedback', feedbackRoutes);

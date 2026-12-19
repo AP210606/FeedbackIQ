@@ -19,17 +19,28 @@ async function startServer() {
     logger.warn(w);
   }
 
-  await connectDatabase({
-    mongodbUri: config.mongodbUri,
-    allowInMemoryMongo: config.allowInMemoryMongo,
-    isProduction: config.isProduction,
-  });
+  try {
+    await connectDatabase({
+      mongodbUri: config.mongodbUri,
+      allowInMemoryMongo: config.allowInMemoryMongo,
+      isProduction: config.isProduction,
+    });
 
-  const { Feedback } = await import('./backend/src/models/Feedback.js');
-  const { Administrator } = await import('./backend/src/models/Administrator.js');
-  await Promise.all([Feedback.init(), Administrator.init()]);
+    const { Feedback } = await import('./backend/src/models/Feedback.js');
+    const { Administrator } = await import('./backend/src/models/Administrator.js');
+    await Promise.all([Feedback.init(), Administrator.init()]);
 
-  await ensureEnvAdmin();
+    await ensureEnvAdmin();
+  } catch (err) {
+    if (config.isProduction) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error(`Database unavailable in development/preview mode: ${msg}`);
+    logger.warn(
+      'Starting preview server in degraded mode (API data endpoints return HTTP 503) so the UI can explain the database configuration error. Fix MONGODB_URI in Secrets and restart.'
+    );
+  }
 
   const app = createApiApp();
 

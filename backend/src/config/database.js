@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 
 let memoryServerInstance = null;
 let lastConnectionWarning = null;
+let lastConnectionError = null;
 
 function normalizeMongoUri(rawUri = '') {
   return String(rawUri || '')
@@ -21,15 +22,30 @@ function isMongoAuthError(err) {
   );
 }
 
-function formatMongoConnectionError(err) {
+function getMongoUriHint(rawUri = '') {
+  const s = String(rawUri || '').trim();
+  if (/^MONGODB_URI\s*=/i.test(s)) {
+    return 'Hint: Remove the leading "MONGODB_URI=" prefix from the secret value.';
+  }
+  if (!/^mongodb(\+srv)?:\/\//i.test(s)) {
+    return 'Hint: The value must start with "mongodb+srv://" or "mongodb://".';
+  }
+  if (/<[^>]*>/.test(s)) {
+    return 'Hint: Replace the <...> placeholder brackets with your actual password.';
+  }
+  const authSourceMatch = s.match(/[?&]authSource=([^&#]+)/i);
+  if (authSourceMatch && authSourceMatch[1].toLowerCase() !== 'admin') {
+    return 'Hint: MongoDB Atlas users typically authenticate against authSource=admin (or omit authSource).';
+  }
+  if (/%25(40|23|21|3A|2F|3F|25)/i.test(s)) {
+    return 'Hint: Special characters appear to be double-encoded (%25...). Encode once only (e.g. @ -> %40).';
+  }
+  return 'Hint: The URI format looks valid, so MongoDB Atlas rejected the username or password itself. Verify or reset the user password in Atlas (Database Access), wait ~30 seconds, update MONGODB_URI in the AI Studio Secrets panel, and restart.';
+}
+
+function formatMongoConnectionError(err, normalizedUri = '') {
   if (isMongoAuthError(err)) {
-    return (
-      'MongoDB authentication failed for MONGODB_URI. ' +
-      'Verify the database user username/password in MongoDB Atlas (Database Access), ' +
-      'remove any < > placeholder brackets or wrapping quotes, ' +
-      'URL-encode special characters in the password (e.g. @ -> %40, : -> %3A, # -> %23), ' +
-      'and confirm authSource/database name.'
-    );
+    return `MongoDB authentication failed for MONGODB_URI. ${getMongoUriHint(normalizedUri)}`;
   }
   const msg = String(err?.message || 'Unknown MongoDB connection error');
   // Redact any accidental credential-bearing URI fragments
@@ -66,6 +82,7 @@ export async function connectDatabase(options = {}) {
 
   mongoose.set('strictQuery', true);
   lastConnectionWarning = null;
+  lastConnectionError = null;
 
   const normalizedUri = normalizeMongoUri(mongodbUri);
   let targetUri = normalizedUri;
@@ -87,7 +104,7 @@ export async function connectDatabase(options = {}) {
       maxPoolSize: 10,
     });
   } catch (err) {
-    const cleanMessage = formatMongoConnectionError(err);
+    const cleanMessage = formatMongoConnectionError(err, normalizedUri);
 
     if (mode === 'external' && allowInMemoryMongo && !isProduction) {
       const authFailed = isMongoAuthError(err);
@@ -110,6 +127,7 @@ export async function connectDatabase(options = {}) {
         maxPoolSize: 10,
       });
     } else {
+      lastConnectionError = cleanMessage;
       const wrappedError = new Error(cleanMessage);
       if (err?.code) wrappedError.code = err.code;
       throw wrappedError;
@@ -129,6 +147,7 @@ export async function disconnectDatabase() {
     memoryServerInstance = null;
   }
   lastConnectionWarning = null;
+  lastConnectionError = null;
 }
 
 export function getDatabaseStatus() {
@@ -144,6 +163,6 @@ export function getDatabaseStatus() {
     mode,
     persistent: mongoose.connection.readyState === 1 && mode === 'external',
     ready: mongoose.connection.readyState === 1,
-    warning: lastConnectionWarning,
+    warning: lastConnectionWarning || lastConnectionError,
   };
 }
